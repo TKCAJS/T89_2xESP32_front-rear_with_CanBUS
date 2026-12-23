@@ -51,6 +51,7 @@ struct ShiftResult {
     uint8_t expectedGear;
     uint8_t actualGear;
     bool    success;
+    uint8_t number;
 };
 
 static ShiftState  s_shiftState    = SHIFT_IDLE;
@@ -59,7 +60,8 @@ static uint16_t    s_shiftMs       = 0;
 static uint16_t    s_ignCutMs      = 0;
 static uint32_t    s_shiftStateTs  = 0;
 static uint8_t     s_expectedGear  = GEAR_UNKNOWN;
-static ShiftResult s_shiftResult   = { false, 0, 0, 0, false };
+static uint8_t     s_shiftNumber   = 0;
+static ShiftResult s_shiftResult   = { false, 0, 0, 0, false, 0 };
 
 // =============================================================================
 
@@ -73,8 +75,9 @@ void gearShiftInit() {
 // current_gear: gear position at time of command (fallback for expected result)
 // target_gear:  commander's expected end gear (used when valid — handles
 //               half-shifts to N and shifts started from BETWEEN/UNKNOWN)
+// number:       the commander's own, handed back in the result
 void gearShiftRequest(uint8_t dir, uint16_t shift_ms, uint16_t ign_cut_ms,
-                      uint8_t current_gear, uint8_t target_gear) {
+                      uint8_t current_gear, uint8_t target_gear, uint8_t number) {
     if (s_shiftState != SHIFT_IDLE) {
         Serial.println("[SHIFT] Ignored — shift already in progress");
         return;
@@ -83,6 +86,7 @@ void gearShiftRequest(uint8_t dir, uint16_t shift_ms, uint16_t ign_cut_ms,
     s_shiftDir  = dir;
     s_shiftMs   = constrain(shift_ms, SHIFT_MS_MIN, SHIFT_MS_MAX);
     s_ignCutMs  = (ign_cut_ms > 0) ? constrain(ign_cut_ms, IGN_CUT_MS_MIN, IGN_CUT_MS_MAX) : 0;
+    s_shiftNumber = number;
 
     if (target_gear == GEAR_NEUTRAL || (target_gear >= GEAR_1 && target_gear <= GEAR_6)) {
         s_expectedGear = target_gear;
@@ -158,6 +162,7 @@ void gearShiftUpdate() {
                 s_shiftResult.expectedGear = s_expectedGear;
                 s_shiftResult.actualGear   = g_currentGear;
                 s_shiftResult.success      = (g_currentGear == s_expectedGear);
+                s_shiftResult.number       = s_shiftNumber;
                 Serial.printf("[SHIFT] Complete — expected=%u  actual=%u  %s\n",
                     s_expectedGear, g_currentGear,
                     s_shiftResult.success ? "OK" : "FAILED");

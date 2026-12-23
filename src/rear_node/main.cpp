@@ -16,7 +16,7 @@
  *
  * CAN frames transmitted:
  *   CAN_REAR_GEAR_POS       immediately on change + 1 Hz refresh
- *   CAN_REAR_GEAR_RAW       10 Hz debug
+ *   CAN_REAR_GEAR_RAW       10 Hz; the main node counts these to tell a new report from an old one
  *   CAN_REAR_STATUS         1 Hz
  *   CAN_HB_REAR             1 Hz heartbeat
  *   CAN_REAR_ACK_COMPLETE   after each shift (expected vs actual gear)
@@ -71,6 +71,7 @@ static Adafruit_NeoPixel g_pixel(1, PIN_NEOPIXEL, NEO_GRB + NEO_KHZ800);
 #define CAN_STATUS_INTERVAL     1000
 #define CAN_HEARTBEAT_INTERVAL  CAN_HEARTBEAT_INTERVAL_MS
 #define DISPLAY_UPDATE_MS       50      // 20 Hz display refresh
+#define DISPLAY_AFTER_SHIFT_MS  400     // no redraw this soon after a shift
 
 // =============================================================================
 // GLOBALS
@@ -162,6 +163,8 @@ void taskGearPoll(uint32_t now) {
 }
 
 void taskCanHealth(uint32_t now) {
+    if (gearShiftBusy()) return;    // a driver restart blocks for 100 ms, with a relay on
+
     // Driver-level recovery (bus-off → canRestart) lives in canHealthPoll();
     // a quiet bus must NOT reboot the node — gear sensing and the display
     // should keep working standalone, and RX recovers NO_BUS when peers appear.
@@ -213,6 +216,9 @@ void taskHeartbeat(uint32_t now) {
 void taskDisplay(uint32_t now) {
     g_display.setCanHealth(g_canHealth);
     g_display.setNodeStatus(g_nodeStatus);
+    // A redraw blocks: it would stretch the pulse, or keep the next command waiting.
+    // So none during a shift, nor right after one, when the next is most likely.
+    if (gearShiftBusy() || millis() - s_shiftStateTs < DISPLAY_AFTER_SHIFT_MS) return;
     if (now - g_lastDisplayUpd < DISPLAY_UPDATE_MS) return;
     g_lastDisplayUpd = now;
     g_display.update();

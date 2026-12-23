@@ -38,6 +38,13 @@ bool canInit() {
         (gpio_num_t)GPIO_CAN_RX,
         TWAI_MODE_NORMAL
     );
+    // The default of 5 overflows when a burst of sensor frames meets a display
+    // redraw, and the frame that gets lost can be a shift command.
+    g_config.rx_queue_len = 32;
+    // The main node counts on this one: after a break on the bus it lets this many
+    // reports, and one more, go by before it believes the gear in them again
+    // (REAR_BACKLOG in its gearbox.cpp).
+    g_config.tx_queue_len = 5;
     twai_timing_config_t  t_config = TWAI_TIMING_CONFIG_500KBITS();
     twai_filter_config_t  f_config = TWAI_FILTER_CONFIG_ACCEPT_ALL();
 
@@ -91,6 +98,7 @@ void canReceivePoll() {
             //   [2-3] shift_ms    uint16_t LE
             //   [4-5] ign_cut_ms  uint16_t LE
             //   [6]   target_gear uint8_t
+            //   [7]   number      uint8_t, sent back in the report on this shift
             uint16_t shift_ms   = (uint16_t)msg.data[2] | ((uint16_t)msg.data[3] << 8);
             uint16_t ign_cut_ms = (uint16_t)msg.data[4] | ((uint16_t)msg.data[5] << 8);
             uint8_t  target     = msg.data[6];
@@ -101,7 +109,7 @@ void canReceivePoll() {
 
             g_display.setTargetGear(target);
             g_display.setLastShift((ShiftDirection)dir);
-            gearShiftRequest(dir, shift_ms, ign_cut_ms, g_currentGear, target);
+            gearShiftRequest(dir, shift_ms, ign_cut_ms, g_currentGear, target, msg.data[7]);
         }
     }
 }
@@ -216,7 +224,8 @@ void sendHeartbeat() {
 //   [3] expected gear
 //   [4] actual gear
 //   [5] result        (1=success, 0=failed)
+//   [6] number        (from the command, so the main node knows which shift this is about)
 void sendShiftAck(const ShiftResult &r) {
-    uint8_t payload[6] = { r.dir, r.expectedGear, r.actualGear, (uint8_t)(r.success ? 1 : 0), 0, 0 };
+    uint8_t payload[6] = { r.dir, r.expectedGear, r.actualGear, (uint8_t)(r.success ? 1 : 0), r.number, 0 };
     canSend(CAN_REAR_ACK_COMPLETE, s_seqShiftAck++, g_nodeStatus, payload, 6);
 }
